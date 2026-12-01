@@ -72,7 +72,7 @@ Une connexion Internet est nécessaire pour la synchronisation des données et l
 Une application Android native inspirée du même concept est disponible dans le dépôt **kairosclone-mobile**, avec un APK installable :
 
 - Code source : <https://github.com/cherifcoder/kairosclone-mobile>
-- APK à télécharger : <https://github.com/cherifcoder/kairosclone-mobile/releases/download/v1.0.0/app-debug.apk>
+- APK à télécharger : <https://github.com/cherifcoder/kairosclone-mobile/releases/download/v1.0.1/app-debug.apk>
 
 ## Dépôt
 
