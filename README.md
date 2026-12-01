@@ -67,6 +67,13 @@ L'application est une app Next.js (App Router). Elle peut être déployée sur V
 
 Une connexion Internet est nécessaire pour la synchronisation des données et les analyses. La reconnaissance vocale dépend des capacités du navigateur (Chrome/Edge recommandés) et d'un contexte sécurisé (`https` ou `localhost`).
 
+## Version mobile (React Native)
+
+Une application Android native inspirée du même concept est disponible dans le dépôt **kairosclone-mobile**, avec un APK installable :
+
+- Code source : <https://github.com/cherifcoder/kairosclone-mobile>
+- APK à télécharger : <https://github.com/cherifcoder/kairosclone-mobile/releases/download/v1.0.0/app-debug.apk>
+
 ## Dépôt
 
 <https://github.com/cherifcoder/kairosclone>
