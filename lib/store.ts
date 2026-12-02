@@ -102,7 +102,7 @@ export async function createSession(data: Omit<PracticeSession, "_id">): Promise
   }
   const stored = { ...data, _id: newId() } as PracticeSession & { _id: string };
   memory.sessions.unshift(stored);
-  return stored;
+  return stringifyId(stored);
 }
 
 export async function listSessions(userId: string, limit = 60): Promise<PracticeSession[]> {
@@ -111,7 +111,7 @@ export async function listSessions(userId: string, limit = 60): Promise<Practice
     const docs = await collection.find({ userId }).sort({ createdAt: -1 }).limit(limit).toArray();
     return docs.map(stringifyId);
   }
-  return memory.sessions.filter((s) => s.userId === userId).slice(0, limit);
+  return memory.sessions.filter((s) => s.userId === userId).slice(0, limit).map(stringifyId);
 }
 
 export async function getSession(id: string, userId: string): Promise<PracticeSession | null> {
@@ -119,7 +119,7 @@ export async function getSession(id: string, userId: string): Promise<PracticeSe
   if (collection && ObjectId.isValid(id)) {
     return stringifyId(await collection.findOne({ _id: new ObjectId(id), userId }));
   }
-  return memory.sessions.find((s) => String(s._id) === id && s.userId === userId) || null;
+  return stringifyId(memory.sessions.find((s) => String(s._id) === id && s.userId === userId) || null);
 }
 
 export async function deleteSession(id: string, userId: string): Promise<boolean> {
@@ -143,7 +143,7 @@ export async function createConversation(data: Omit<Conversation, "_id">): Promi
   }
   const stored = { ...data, _id: newId() } as Conversation & { _id: string };
   memory.conversations.unshift(stored);
-  return stored;
+  return stringifyId(stored);
 }
 
 export async function listConversations(userId: string, limit = 30): Promise<Conversation[]> {
@@ -152,7 +152,7 @@ export async function listConversations(userId: string, limit = 30): Promise<Con
     const docs = await collection.find({ userId }).sort({ startedAt: -1 }).limit(limit).toArray();
     return docs.map(stringifyId);
   }
-  return memory.conversations.filter((c) => c.userId === userId).slice(0, limit);
+  return memory.conversations.filter((c) => c.userId === userId).slice(0, limit).map(stringifyId);
 }
 
 export async function getConversation(id: string, userId: string): Promise<Conversation | null> {
@@ -160,7 +160,7 @@ export async function getConversation(id: string, userId: string): Promise<Conve
   if (collection && ObjectId.isValid(id)) {
     return stringifyId(await collection.findOne({ _id: new ObjectId(id), userId }));
   }
-  return memory.conversations.find((c) => String(c._id) === id && c.userId === userId) || null;
+  return stringifyId(memory.conversations.find((c) => String(c._id) === id && c.userId === userId) || null);
 }
 
 export async function updateConversation(id: string, userId: string, patch: Partial<Conversation>): Promise<Conversation | null> {
@@ -176,7 +176,7 @@ export async function updateConversation(id: string, userId: string, patch: Part
   const index = memory.conversations.findIndex((c) => String(c._id) === id && c.userId === userId);
   if (index < 0) return null;
   memory.conversations[index] = { ...memory.conversations[index], ...safePatch };
-  return memory.conversations[index];
+  return stringifyId(memory.conversations[index]);
 }
 
 /* ---------------- Catalog ---------------- */

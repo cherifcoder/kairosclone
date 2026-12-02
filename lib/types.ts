@@ -74,6 +74,8 @@ export interface Conversation {
   sceneId: string;
   personaId: string;
   topicId?: string;
+  aiProvider?: string;
+  aiModel?: string;
   messages: ChatMessage[];
   status: "active" | "finished";
   startedAt: string;
@@ -140,8 +142,32 @@ export interface Catalog {
   programs: Program[];
 }
 
+export interface AiModelInfo {
+  id: string;
+  label: string;
+  free: boolean;
+  note?: string;
+}
+
+export interface AiProviderInfo {
+  id: string;
+  label: string;
+  description: string;
+  online: boolean;
+  free: boolean;
+  requiresKey: boolean;
+  available: boolean;
+  keyEnv?: string;
+  keyUrl?: string;
+  models: AiModelInfo[];
+  defaultModel: string;
+}
+
 export interface AiReply {
   text: string;
-  provider: "local" | "external";
+  provider: string;
+  model?: string;
+  online?: boolean;
   suggestion?: string;
+  warning?: string;
 }

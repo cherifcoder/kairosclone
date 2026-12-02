@@ -28,6 +28,8 @@ export default function VoiceRecorder({ onResult, onStatus, maxSeconds = 180, la
   const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
   const [micReady, setMicReady] = useState<boolean | null>(null);
+  const [speechReady, setSpeechReady] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -43,7 +45,9 @@ export default function VoiceRecorder({ onResult, onStatus, maxSeconds = 180, la
 
   useEffect(() => {
     const SR = typeof window !== "undefined" ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
-    setMicReady(Boolean(SR && navigator.mediaDevices?.getUserMedia));
+    const hasMic = typeof MediaRecorder !== "undefined" && Boolean(navigator.mediaDevices);
+    setMicReady(hasMic);
+    setSpeechReady(Boolean(SR));
     return () => stopAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -78,6 +82,33 @@ export default function VoiceRecorder({ onResult, onStatus, maxSeconds = 180, la
       }
     }
     return segments.filter((s) => s.end - s.start > 100);
+  }
+
+  async function transcribeBlob(blob: Blob): Promise<string> {
+    const form = new FormData();
+    form.append("audio", blob, "enregistrement.webm");
+    const response = await fetch("/api/ai/transcribe", { method: "POST", body: form });
+    const data = (await response.json().catch(() => ({}))) as { text?: string; error?: string };
+    if (!response.ok) throw new Error(data.error || "Transcription IA impossible.");
+    return (data.text || "").trim();
+  }
+
+  function analyzeTyped() {
+    const transcript = (typedRef.current || liveText || "").trim();
+    if (!transcript) {
+      setError("Écrivez ou dictez votre texte avant de l'analyser.");
+      return;
+    }
+    const words = transcript.split(/\s+/).filter(Boolean).length;
+    const durationMs = Math.max(15000, Math.min(180000, words * 450));
+    onStatus?.("Analyse du texte…");
+    onResult({
+      transcript,
+      durationMs,
+      segments: [],
+      averageVolume: 55,
+      averagePitch: 180,
+    });
   }
 
   async function start() {
@@ -154,7 +185,16 @@ export default function VoiceRecorder({ onResult, onStatus, maxSeconds = 180, la
           finalTextRef.current = final.trim();
           setLiveText(`${final}${interim}`.trim());
         };
-        recognition.onerror = () => { /* la saisie manuelle reste disponible */ };
+        recognition.onerror = (event: any) => {
+          const code = event?.error;
+          if (code === "not-allowed" || code === "service-not-allowed") {
+            setError("La dictée du navigateur est bloquée. Autorisez le micro ou saisissez votre texte ; l'enregistrement continue.");
+          } else if (code === "audio-capture") {
+            setError("Aucun microphone détecté. Vous pouvez saisir votre texte et l'analyser.");
+          } else if (code === "network") {
+            setError("La dictée du navigateur a perdu la connexion. Votre texte reste modifiable ci-dessous.");
+          }
+        };
         try { recognition.start(); recognitionRef.current = recognition; } catch { /* noop */ }
       }
 
@@ -167,7 +207,11 @@ export default function VoiceRecorder({ onResult, onStatus, maxSeconds = 180, la
   }
 
   function finish() {
-    if (!recording && !recorderRef.current) return;
+    if (!recording && !recorderRef.current) {
+      analyzeTyped();
+      return;
+    }
+
     const durationMs = Date.now() - startTimeRef.current;
     const samples = samplesRef.current;
     const speechSamples = samples.filter((s) => s.pitch > 0);
@@ -179,13 +223,31 @@ export default function VoiceRecorder({ onResult, onStatus, maxSeconds = 180, la
       : 180;
 
     const recorder = recorderRef.current;
-    if (!recorder) return;
+    if (!recorder) {
+      analyzeTyped();
+      return;
+    }
+
     recorder.onstop = () => {
       const blob = new Blob(chunksRef.current, { type: chunksRef.current[0]?.type || "audio/webm" });
       const reader = new FileReader();
-      reader.onloadend = () => {
+      reader.onloadend = async () => {
+        let transcript = (finalTextRef.current || typedRef.current || "").trim();
+
+        if (!transcript && blob.size) {
+          setTranscribing(true);
+          onStatus?.("Transcription avec l'IA en ligne…");
+          try {
+            transcript = await transcribeBlob(blob);
+          } catch (error) {
+            setError(error instanceof Error ? error.message : "Transcription IA impossible.");
+          } finally {
+            setTranscribing(false);
+          }
+        }
+
         const result: RecordingResult = {
-          transcript: (finalTextRef.current || typedRef.current || "").trim(),
+          transcript,
           durationMs,
           segments: buildSegments(),
           averageVolume,
@@ -221,6 +283,7 @@ export default function VoiceRecorder({ onResult, onStatus, maxSeconds = 180, la
       </div>
 
       {error && <p className="notice error">{error}</p>}
+      {transcribing && <p className="notice">Transcription avec l&apos;IA en ligne…</p>}
 
       <div className="recorder-actions">
         {!recording ? (
@@ -228,10 +291,18 @@ export default function VoiceRecorder({ onResult, onStatus, maxSeconds = 180, la
         ) : (
           <button className="btn danger" onClick={finish}>■ Arrêter et analyser</button>
         )}
+        {!recording && (typed || liveText) && (
+          <button className="btn ghost" onClick={analyzeTyped} disabled={transcribing}>
+            Analyser mon texte
+          </button>
+        )}
       </div>
 
       <label className="field">
-        <span>Transcription {recording && micReady ? "(reconnue automatiquement)" : "(saisissez ou corrigez votre texte)"}</span>
+        <span>
+          Transcription{" "}
+          {recording && speechReady ? "(reconnue automatiquement)" : "(saisissez ou corrigez votre texte)"}
+        </span>
         <textarea
           rows={5}
           value={liveText || typed}
@@ -244,6 +315,12 @@ export default function VoiceRecorder({ onResult, onStatus, maxSeconds = 180, la
         />
       </label>
       {recording && liveText && <p className="muted small">Reconnaissance vocale en direct…</p>}
+      {!speechReady && micReady !== null && (
+        <p className="muted small">
+          La dictée automatique n&apos;est pas disponible dans ce navigateur. L&apos;enregistrement audio reste possible, et
+          la transcription IA peut être activée avec GROQ_API_KEY.
+        </p>
+      )}
     </div>
   );
 }

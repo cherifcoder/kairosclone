@@ -43,7 +43,7 @@ export default function HomePage() {
 
         <div className="grid grid-3" style={{ marginTop: 24 }}>
           <div className="card"><div className="item-icon">🎧</div><h3>Parle, écoute, réessaie</h3><p className="muted">Transcription, débit, pauses et mots de remplissage mesurés sur votre appareil.</p></div>
-          <div className="card"><div className="item-icon">🤖</div><h3>Conversation IA</h3><p className="muted">Huit scènes et cinq caractères d&apos;interlocuteur, sans abonnement ni clé API.</p></div>
+          <div className="card"><div className="item-icon">🤖</div><h3>Conversation IA</h3><p className="muted">Neuf scènes, discussion libre et plusieurs IA gratuites en ligne, sans abonnement.</p></div>
           <div className="card"><div className="item-icon">🗓️</div><h3>Programmes guidés</h3><p className="muted">Confiance, entretien, répartie, diction : des séances courtes et progressives.</p></div>
         </div>
         <p className="muted small center" style={{ marginTop: 26 }}>Une connexion Internet est nécessaire pour synchroniser vos données et lancer les analyses.</p>

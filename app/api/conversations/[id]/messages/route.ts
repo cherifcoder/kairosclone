@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { generateReply, makeDebrief } from "@/lib/ai/agent";
+import { normalizeSelection } from "@/lib/ai/providers";
 import { getSessionUser } from "@/lib/auth";
 import { catalog } from "@/lib/seed";
 import { getCatalog, getConversation, updateConversation } from "@/lib/store";
-import type { ChatMessage } from "@/lib/types";
+import type { ChatMessage, Conversation } from "@/lib/types";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -16,7 +17,13 @@ export async function POST(request: Request, context: Context) {
   if (!conversation) return NextResponse.json({ error: "Conversation introuvable." }, { status: 404 });
 
   try {
-    const body = (await request.json()) as { text?: string; interrupt?: boolean; finish?: boolean };
+    const body = (await request.json()) as {
+      text?: string;
+      interrupt?: boolean;
+      finish?: boolean;
+      provider?: string;
+      model?: string;
+    };
     const at = new Date().toISOString();
     const messages: ChatMessage[] = [...conversation.messages];
 
@@ -30,12 +37,34 @@ export async function POST(request: Request, context: Context) {
       const scene = safeCatalog.scenes.find((s) => s.id === conversation.sceneId) || catalog.scenes[0];
       const persona = safeCatalog.personas.find((p) => p.id === conversation.personaId) || catalog.personas[0];
       const topics = safeCatalog.themes.find((t) => t.id === conversation.topicId)?.prompts || user.topics;
-      const reply = await generateReply({ scene, persona, history: messages, userText: text, topics });
+      const providerChanged = Boolean(body.provider && body.provider !== conversation.aiProvider);
+      const selection = normalizeSelection(
+        body.provider || conversation.aiProvider,
+        providerChanged ? body.model : body.model ?? conversation.aiModel,
+      );
+      const reply = await generateReply({
+        scene,
+        persona,
+        history: messages,
+        userText: text,
+        topics,
+        provider: selection.provider,
+        model: selection.model || undefined,
+      });
       messages.push({ role: "assistant", text: reply.text, at: new Date().toISOString() });
+
+      const patch: Partial<Conversation> = {
+        messages,
+        aiProvider: selection.provider,
+        aiModel: selection.model,
+      };
       return NextResponse.json({
-        conversation: await updateConversation(id, user.id, { messages }),
+        conversation: await updateConversation(id, user.id, patch),
         suggestion: reply.suggestion,
         provider: reply.provider,
+        model: reply.model,
+        online: reply.online,
+        warning: reply.warning,
       });
     }
 

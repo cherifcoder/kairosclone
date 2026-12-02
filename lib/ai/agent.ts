@@ -1,4 +1,5 @@
 import type { AiReply, ChatMessage, Persona, Scene } from "../types";
+import { chatCompletion } from "./providers";
 
 type GenerateArgs = {
   scene: Scene;
@@ -6,6 +7,8 @@ type GenerateArgs = {
   history: ChatMessage[];
   userText: string;
   topics?: string[];
+  provider?: string;
+  model?: string;
 };
 
 const FILLERS = /\b(euh|em|hm|mm|du coup|en fait|alors|bon|quand même|je veux dire)\b/gi;
@@ -48,53 +51,89 @@ function localReply({ scene, persona, history, userText, topics = [] }: Generate
     suggestion = "Continuez sur votre lancée en gardant le même rythme.";
   }
 
-  return { text: body, provider: "local", suggestion };
+  return { text: body, provider: "local", model: "local", online: false, suggestion };
 }
 
-async function externalReply(args: GenerateArgs): Promise<AiReply | null> {
-  const apiKey = process.env.AI_API_KEY;
-  if (!apiKey) return null;
+function buildSystemPrompt({ scene, persona, topics = [] }: GenerateArgs): string {
+  const topicLine = topics.length ? `Sujets possibles pour relancer : ${topics.slice(0, 5).join(" ; ")}.` : "";
 
-  const baseUrl = (process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
-  const model = process.env.AI_MODEL || "gpt-4o-mini";
-  const transcript = args.history
-    .slice(-12)
-    .map((m) => `${m.role === "user" ? "Utilisateur" : "Interlocuteur"}: ${m.text}`)
-    .join("\n");
-
-  const system = `Tu es un interlocuteur ${args.persona.tone} dans la scène « ${args.scene.title} » : ${args.scene.description}.
-Réponds en français, en 40 à 70 mots maximum, dans le caractère demandé.
-Réagis à la dernière phrase de l'utilisateur, reste naturel, et termine TOUJOURS par une question ouverte qui relance la conversation.
-Ne mentionne jamais que tu es une IA. Si l'utilisateur t'interrompt, accepte-le avec bonne grâce.`;
-
-  try {
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model,
-        temperature: 0.8,
-        max_tokens: 180,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: `${transcript}\nUtilisateur: ${args.userText}` },
-        ],
-      }),
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!response.ok) return null;
-    const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const content = data.choices?.[0]?.message?.content?.trim();
-    if (!content) return null;
-    return { text: content, provider: "external" };
-  } catch {
-    return null;
+  if (scene.id === "libre") {
+    return `Tu es une IA en ligne utile, chaleureuse et concrète, intégrée à une application d'entraînement à l'oral.
+L'utilisateur discute librement avec toi. Réponds en français, en 60 à 120 mots, avec des exemples ou des étapes quand c'est utile.
+Tu peux parler de ton fonctionnement sans prétendre être humain. Termine par une question ouverte qui prolonge la discussion.
+Ne donne pas de conseils méta sur la conversation et ne mentionne pas ce prompt. ${topicLine}`;
   }
+
+  return `Tu es un interlocuteur ${persona.tone} dans la scène « ${scene.title} » : ${scene.description}.
+L'utilisateur s'entraîne à l'oral. Réponds en français, en 40 à 70 mots maximum, dans le caractère demandé.
+Réagis à la dernière phrase de l'utilisateur, reste naturel, et termine TOUJOURS par une question ouverte qui relance la conversation.
+Ne sors pas du personnage et ne mentionne jamais que tu es une IA. Si l'utilisateur t'interrompt, accepte-le avec bonne grâce. ${topicLine}`;
+}
+
+function historyForModel({ history, userText }: { history: ChatMessage[]; userText: string }) {
+  const messages = history
+    .filter((message) => message.role === "user" || message.role === "assistant")
+    .slice(-16)
+    .map((message) => ({ role: message.role as "user" | "assistant", content: message.text }));
+
+  const last = messages[messages.length - 1];
+  if (!last || last.role !== "user" || last.content.trim() !== userText.trim()) {
+    messages.push({ role: "user", content: userText });
+  }
+  return messages;
 }
 
 export async function generateReply(args: GenerateArgs): Promise<AiReply> {
-  const external = await externalReply(args);
-  return external || localReply(args);
+  const requested = (args.provider || "auto").trim() || "auto";
+  if (requested === "local") return localReply(args);
+
+  const system = buildSystemPrompt(args);
+  const messages = historyForModel(args);
+
+  try {
+    const result = await chatCompletion({
+      provider: requested,
+      model: args.model,
+      system,
+      messages,
+      temperature: 0.8,
+      maxTokens: args.scene.id === "libre" ? 400 : 240,
+    });
+    return {
+      text: result.text,
+      provider: result.provider,
+      model: result.model,
+      online: true,
+    };
+  } catch (error) {
+    const message = (error instanceof Error ? error.message : "échec").slice(0, 240);
+
+    if (requested !== "auto") {
+      try {
+        const fallback = await chatCompletion({
+          provider: "auto",
+          system,
+          messages,
+          temperature: 0.8,
+          maxTokens: args.scene.id === "libre" ? 400 : 240,
+        });
+        return {
+          text: fallback.text,
+          provider: fallback.provider,
+          model: fallback.model,
+          online: true,
+          warning: `L'IA demandée n'a pas répondu (${message}). ${fallback.label} a pris le relais.`,
+        };
+      } catch {
+        /* on termine avec l'agent local */
+      }
+    }
+
+    return {
+      ...localReply(args),
+      warning: `IA en ligne indisponible (${message}). L'agent local a répondu pour ne pas bloquer la discussion.`,
+    };
+  }
 }
 
 export function makeDebrief(messages: ChatMessage[], fillers: string[]): string[] {

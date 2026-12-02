@@ -2,6 +2,19 @@ import type { Catalog, Exercise, Persona, Program, Scene, ThemeFamily } from "./
 
 export const scenes: Scene[] = [
   {
+    id: "libre",
+    title: "Discussion libre",
+    icon: "🌐",
+    description: "Discutez librement avec une IA en ligne : questions, idées, entraide ou simple conversation.",
+    starter: "Bonjour ! Je suis une IA en ligne. De quoi avez-vous envie de parler aujourd'hui ?",
+    questions: [
+      "Qu'est-ce qui vous amène aujourd'hui ?",
+      "Voulez-vous que nous creusions un point en particulier ?",
+      "Sur quoi aimeriez-vous avoir un autre point de vue ?",
+      "Qu'est-ce que vous aimeriez essayer ensuite ?",
+    ],
+  },
+  {
     id: "entretien",
     title: "Entretien d'embauche",
     icon: "💼",
